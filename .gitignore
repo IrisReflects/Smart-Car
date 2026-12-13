@@ -1,0 +1,30 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+
+# IDE and editor
+.vscode/
+.idea/
+
+# Build output
+build/
+dist/
+*.o
+*.elf
+*.hex
+*.bin
+*.map
+
+# Generated / temporary files
+*.log
+*.tmp
+Thumbs.db
+.DS_Store
+
+# CAD backups and autosaves
+*.bak
+*.autosave
+*-bak.*
