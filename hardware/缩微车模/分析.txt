@@ -1,0 +1,22 @@
+模块	选择	理由
+主控	STM32F103C8T6	成熟、资料多
+电机驱动	TB6612FNG	双路驱动，电路简单
+逻辑稳压	RT9193-33	3.3V LDO
+电源输入	电池接口	给电机及电源转换供电
+下载调试	SWD	接线简单
+通信接口	UART	方便扩展
+扩展接口	GPIO、I²C	留出传感器接口
+PCB	双层板	设计难度低
+
+
+原理图拆成三个部分：
+1. STM32 最小系统。
+2. TB6612 双电机驱动。
+3. 电源输入、稳压及外围接口。
+
+参考项目：
+https://github.com/OyeYom/pcb-robot-car-combined?utm_source=chatgpt.com
+（在此基础上加电源管理）
+
+https://kitten-yyds.github.io/p/%E5%BC%80%E6%BA%90%E9%A1%B9%E7%9B%AE%E7%94%B5%E8%B5%9B%E6%8E%A7%E5%88%B6%E9%A2%98-st-%E4%B8%87%E8%83%BD%E6%9D%BF/?utm_source=chatgpt.com
+（有些复杂，仅作参考）

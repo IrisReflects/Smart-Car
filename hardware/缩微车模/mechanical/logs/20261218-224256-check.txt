@@ -1,0 +1,36 @@
+22:42:56 C:\Users\86182\AppData\Local\Temp\IrisCarSW26\trial1 check
+22:42:56 mm L W T D E R = 60 40 3 3.2 5 3
+22:42:56 SW 34.0.0 open docs 0
+22:42:58 OpenDoc6 errors=0 warnings=0
+22:42:58 Tree Outline [ProfileFeature] err=0 warning=False
+22:42:58   sketch constraint status=2
+22:42:58   D1@Outline@TestPlate.Part = 30 mm
+22:42:58   D2@Outline@TestPlate.Part = 60 mm
+22:42:58 Tree Base [Extrusion] err=0 warning=False
+22:42:58   D1@Base@TestPlate.Part = 3 mm
+22:42:58   D1@Outline@TestPlate.Part = 30 mm
+22:42:58   D2@Outline@TestPlate.Part = 60 mm
+22:42:58 Tree Corners [Fillet] err=0 warning=False
+22:42:58   D1@Corners@TestPlate.Part = 3 mm
+22:42:58 Tree HoleLayout [ProfileFeature] err=0 warning=False
+22:42:58   sketch constraint status=2
+22:42:58   D1@HoleLayout@TestPlate.Part = 3.2 mm
+22:42:58   D2@HoleLayout@TestPlate.Part = 50 mm
+22:42:58   D3@HoleLayout@TestPlate.Part = 30 mm
+22:42:58 Tree ThroughHoles [ICE] err=0 warning=False
+22:42:58   D1@HoleLayout@TestPlate.Part = 3.2 mm
+22:42:58   D2@HoleLayout@TestPlate.Part = 50 mm
+22:42:58   D3@HoleLayout@TestPlate.Part = 30 mm
+22:42:58 Xmin/max Ymin/max Zmin/max (mm) -30 30 -20 20 0 3
+22:42:58 volume mm^3 7080.31327532864 analytical 7080.31327532865
+22:42:58 cyl x=27 y=-17 R=3 area=14.1371669411541
+22:42:58 cyl x=-27 y=-17 R=3 area=14.1371669411541
+22:42:58 cyl x=-27 y=17 R=3 area=14.1371669411541
+22:42:58 cyl x=27 y=17 R=3 area=14.1371669411541
+22:42:58 cyl x=-25 y=-15 R=1.6 area=30.159289474462
+22:42:58 cyl x=25 y=15 R=1.6 area=30.159289474462
+22:42:58 cyl x=25 y=-15 R=1.6 area=30.159289474462
+22:42:58 cyl x=-25 y=15 R=1.6 area=30.159289474462
+22:42:59 SaveBMP=True
+22:42:59 Closed TestPlate.SLDPRT
+22:42:59 PASS

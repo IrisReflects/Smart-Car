@@ -1,0 +1,76 @@
+{
+  "client": "JLCEDA Pro 4.1.123.e61f456f",
+  "project": "152946bcf08c48dab46bd168d270330d",
+  "api": "eda.sch_Drc.check(true,false,true)",
+  "violations": [],
+  "strictPassed": true,
+  "parts": 52,
+  "wireGroups": 167,
+  "nets": 41,
+  "checkedPins": 177,
+  "notConnected": [
+    [
+      "U2",
+      3,
+      ""
+    ],
+    [
+      "U2",
+      4,
+      ""
+    ],
+    [
+      "U2",
+      22,
+      ""
+    ],
+    [
+      "U2",
+      29,
+      ""
+    ],
+    [
+      "U2",
+      32,
+      ""
+    ],
+    [
+      "U2",
+      33,
+      ""
+    ],
+    [
+      "U2",
+      38,
+      ""
+    ],
+    [
+      "U2",
+      39,
+      ""
+    ],
+    [
+      "U2",
+      40,
+      ""
+    ],
+    [
+      "U2",
+      41,
+      ""
+    ],
+    [
+      "U2",
+      45,
+      ""
+    ],
+    [
+      "U2",
+      46,
+      ""
+    ]
+  ],
+  "mismatches": [],
+  "footprintPadNumbersMatched": 52,
+  "sha256": "5d34300bb2a18896e7dc2f8e8187858f757d24dae0957ad15f89565c56351c77"
+}
