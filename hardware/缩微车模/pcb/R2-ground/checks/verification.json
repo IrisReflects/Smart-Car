@@ -1,0 +1,18 @@
+{
+  "motor_to_battery_ground_plane_paths": true,
+  "before_sha256": "d4cef6d9aca11701ee994a4de83545c9504ba49c8b5ff9ac9ab0f929f7724474",
+  "after_sha256": "14b40a6a81fd1a87528d0a00ec9004ca3791cc701ea64678924d9baae3ea56e3",
+  "all_original_tracks_and_vias_preserved": true,
+  "unchanged_schematic_except_generated_frame_ids": true,
+  "components": 52,
+  "net_count": 41,
+  "ground_pads": 44,
+  "new_GND_vias": 28,
+  "new_GND_segments": 37,
+  "ground_via_pad_clearance_mm": 0.215,
+  "top_fill_to_SW_mm": 0.358,
+  "bottom_plane_continuous": true,
+  "orphan_islands": 0,
+  "native_DRC": [],
+  "ratlines": 0
+}

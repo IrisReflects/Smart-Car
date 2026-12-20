@@ -1,0 +1,59 @@
+{
+  "before_sha256": "5abbb517dda5054782c86765a82af5e61db62b9cf0a087bd2ae8e107f4c3c056",
+  "after_sha256": "5cb5046ccf85daf6cf403d0ba5ddb0f3152c4d242fd376d54a1ef11df05e0cd6",
+  "unchanged": [
+    "schematic_except_frame_IDs",
+    "components",
+    "pads",
+    "vias",
+    "outline",
+    "stack",
+    "rules"
+  ],
+  "segments": 386,
+  "nets": 41,
+  "GND_islands": 43,
+  "other_disconnected": 0,
+  "DRC": {
+    "GND": 44,
+    "other": 0
+  },
+  "segment_count_and_length_mm": {
+    "动力电源 1.5 mm": [
+      31,
+      79.912
+    ],
+    "普通信号 0.25 mm": [
+      236,
+      631.443
+    ],
+    "电感侧 0.8 mm": [
+      2,
+      5.53
+    ],
+    "地线保留 0.254 mm": [
+      2,
+      2.135
+    ],
+    "自举侧 0.35 mm": [
+      3,
+      4.091
+    ],
+    "主干 0.8 mm": [
+      22,
+      67.671
+    ],
+    "支线 0.4 mm": [
+      34,
+      111.778
+    ],
+    "电机输出 0.8 mm": [
+      15,
+      34.917
+    ],
+    "支线 0.3 mm": [
+      41,
+      46.153
+    ]
+  }
+}

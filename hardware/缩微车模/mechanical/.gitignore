@@ -1,0 +1,12 @@
+# Local SolidWorks API trials and test plate artifacts
+/output/
+/logs/
+/Car/logs/
+/Car/.trials/
+/Plate.cs
+/Probe.cs
+/plate.txt
+/run.ps1
+/check_stl.py
+/compare.py
+/Car/MiniCar/Comparison.step.SLDPRT
