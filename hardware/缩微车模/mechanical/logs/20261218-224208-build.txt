@@ -1,1 +1,0 @@
-Plate.cs(72,21): error CS0266: �޷������͡�object����ʽת��Ϊ��SolidWorks.Interop.sldworks.Feature��������һ����ʽת��(�Ƿ�ȱ��ǿ��ת��?)

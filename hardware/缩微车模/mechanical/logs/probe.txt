@@ -1,6 +1,0 @@
-System.Runtime.InteropServices.COMException (0x800401E3): 操作无法使用 (异常来自 HRESULT:0x800401E3 (MK_E_UNAVAILABLE))
-   在 System.Runtime.InteropServices.Marshal.GetActiveObject(Guid& rclsid, IntPtr reserved, Object& ppunk)
-   在 System.Runtime.InteropServices.Marshal.GetActiveObject(String progID)
-   在 Probe.Main()
-34.0.0
-0

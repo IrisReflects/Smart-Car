@@ -1,6 +1,0 @@
-22:43:21 C:\Users\86182\AppData\Local\Temp\IrisCarSW26\trial1 step
-22:43:21 mm L W T D E R = 60 40 3 3.2 5 3
-22:43:21 SW 34.0.0 open docs 0
-22:43:21 LoadFile4 C:\Users\86182\AppData\Local\Temp\IrisCarSW26\trial1\TestPlate.step
-System.Exception: import error 1
-   在 Plate.Main(String[] args)
