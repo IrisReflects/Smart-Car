@@ -1,0 +1,4 @@
+/MDK-ARM/Smartdog/
+/MDK-ARM/*.uvguix.*
+/MDK-ARM/*.uvoptx
+/MDK-ARM/*.lst
