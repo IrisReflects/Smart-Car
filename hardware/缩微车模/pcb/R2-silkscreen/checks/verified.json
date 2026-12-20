@@ -1,0 +1,34 @@
+{
+  "only_designator_attrs_and_strings_changed": true,
+  "refs": 52,
+  "new_strings": 87,
+  "connector_pins": 31,
+  "DRC": [],
+  "unrouted": 0,
+  "geometry": [
+    {
+      "layer": 3,
+      "count": 99,
+      "missing": [],
+      "minimum_mm": {
+        "mask": 0.2944,
+        "graphic": 0.2178,
+        "text": 0.4217,
+        "hole": 0.307,
+        "edge": 1.7038
+      }
+    },
+    {
+      "layer": 4,
+      "count": 40,
+      "missing": [],
+      "minimum_mm": {
+        "mask": 0.5516,
+        "graphic": null,
+        "text": 0.3544,
+        "hole": 0.5369,
+        "edge": 2.0807
+      }
+    }
+  ]
+}
