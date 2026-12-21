@@ -1,0 +1,199 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>曼波视觉工作台</title>
+  <link rel="stylesheet" href="/style.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand"><span class="brand-icon" aria-hidden="true"></span><strong>曼波视觉工作台</strong></div>
+    <span class="workspace-label">STM32 / 视觉控制</span>
+    <button id="stop" class="stop" type="button"><span aria-hidden="true">■</span> 停止动作 <kbd>Esc</kbd></button>
+  </header>
+  <div class="workspace">
+    <aside class="rail">
+      <h2>工作区</h2>
+      <nav aria-label="工作区">
+        <button type="button" data-mode="gesture" aria-pressed="true"><span aria-hidden="true">⌘</span>手势控制</button>
+        <button type="button" data-mode="track" aria-pressed="false"><span aria-hidden="true">◎</span>人员追踪</button>
+        <button type="button" data-mode="train" aria-pressed="false"><span aria-hidden="true">▧</span>分割训练</button>
+      </nav>
+      <div class="rail-bottom"><span class="dot good"></span> 本机工作区</div>
+    </aside>
+    <main>
+      <div class="page-head">
+        <div>
+          <h1 id="page-title">手势控制</h1>
+          <p id="page-description">用笔记本摄像头识别手势，经串口控制曼波机器狗。</p>
+        </div>
+      </div>
+      <div id="notice" role="alert" hidden></div>
+      <div class="panels">
+        <div class="main-column">
+          <section class="card preview">
+            <header class="card-head">
+              <div class="head-label"><span class="dot" id="camera-dot"></span><h2 id="feed-title">摄像头预览</h2></div>
+              <div class="camera-controls">
+                <select id="camera-device" aria-label="摄像头来源"><option value="">默认摄像头</option></select>
+                <button type="button" id="camera" class="primary">开启摄像头</button>
+              </div>
+            </header>
+            <div id="viewport" class="viewport">
+              <video id="video" autoplay muted playsinline hidden></video>
+              <canvas id="frozen" hidden></canvas>
+              <canvas id="overlay" hidden aria-label="手部关键点、人物轮廓或标注画布"></canvas>
+              <div id="placeholder" class="placeholder">
+                <span class="camera-icon" aria-hidden="true"></span>
+                <strong id="camera-heading">等待摄像头</strong><span id="camera-detail">开启摄像头后，实时画面将在这里显示。</span>
+              </div>
+              <span id="live-mark" class="live-mark" hidden><span class="dot good"></span> 实时</span>
+            </div>
+            <footer class="preview-foot"><span id="frame-meta">摄像头未开启</span><span id="feed-meta">手部关键点</span></footer>
+          </section>
+          <section class="card" id="dataset-card" hidden>
+            <header class="card-head">
+              <h2>样本库与训练历史</h2>
+              <select id="dataset-source" aria-label="样本来源"><option value="">当前样本库</option></select>
+            </header>
+            <div class="card-body">
+              <p class="subtle" id="dataset-summary" role="status"></p>
+              <select id="dataset-filter" aria-label="按样本用途筛选">
+                <option value="all">全部图片</option>
+                <option value="train">其余样本</option>
+                <option value="val">验证图片</option>
+              </select>
+              <div class="dataset-actions" id="run-actions" hidden>
+                <button id="use-run" type="button">用这轮模型追踪</button>
+                <button id="reuse-epochs" type="button">套用这轮训练轮数</button>
+                <a id="run-weights" download="best.pt">下载模型</a>
+                <a id="run-metrics" download="results.csv">下载指标</a>
+              </div>
+              <div id="dataset-grid" class="dataset-grid"></div>
+              <div class="dataset-actions" id="dataset-pages" hidden>
+                <button id="dataset-prev" type="button">上一页</button>
+                <span id="dataset-page" class="subtle"></span>
+                <button id="dataset-next" type="button">下一页</button>
+              </div>
+              <details id="run-log-section" hidden>
+                <summary>这轮训练的日志</summary>
+                <pre id="run-log"></pre>
+              </details>
+            </div>
+          </section>
+          <section class="card log-card" id="serial-log">
+            <header class="card-head"><h2>指令记录</h2><code id="wire">—</code></header>
+            <div class="log-frame">
+              <table aria-label="串口指令记录">
+                <thead><tr><th>时间</th><th>事件</th><th>下发指令</th><th>备注</th></tr></thead>
+                <tbody id="log-body"><tr><td colspan="4" class="empty-row">暂无指令</td></tr></tbody>
+              </table>
+            </div>
+          </section>
+        </div>
+        <aside class="inspector" aria-label="工作区设置">
+          <section class="card inspector-card" id="serial-card">
+            <header class="card-head"><h2>连接机器狗</h2><span class="status" id="port-status"><span class="dot"></span> 未连接</span></header>
+            <div class="card-body">
+              <label for="transport">连接方式</label>
+              <select id="transport"><option value="ble">低功耗蓝牙（BLE / HC-04） · H2</option><option value="9600">经典蓝牙串口（SPP） · H2</option><option value="115200">USB 转 TTL · H1</option></select>
+              <label for="ports" id="port-label">附近的 HC-04 BLE 模块</label>
+              <div class="inline">
+                <select id="ports"><option value="">等待扫描 BLE 设备</option></select>
+                <button type="button" id="refresh" title="扫描 BLE 设备" aria-label="扫描 BLE 设备">扫描</button>
+              </div>
+              <label class="check" id="show-ble-label"><input type="checkbox" id="show-ble"> 显示其他已命名 BLE 设备</label>
+              <button type="button" id="connect" class="primary wide">连接机器狗</button>
+              <div class="inline connection-tools">
+                <button type="button" id="bluetooth-settings">Windows 蓝牙设置</button>
+                <button type="button" id="test-link" hidden disabled>检测链路</button>
+              </div>
+              <p class="subtle" id="port-hint" aria-live="polite">给 HC-04 上电，在这里扫描并选择模块。</p>
+            </div>
+          </section>
+          <section class="card inspector-card" id="gesture-card">
+            <header class="card-head"><h2>手势与动作</h2><span class="status" id="motion-status">待机</span></header>
+            <div class="card-body">
+              <div class="gesture-result">
+                <div><span class="subtle">当前识别</span><strong id="recognized">—</strong></div>
+                <code id="score">—</code>
+              </div>
+              <ul class="gesture-map">
+                <li data-gesture="START"><span>握拳</span><code>START</code><small>开始转向</small></li>
+                <li data-gesture="STOP"><span>张开手掌</span><code>STOP</code><small>停止并站立</small></li>
+                <li data-gesture="REVERSE"><span>V 字手势</span><code>REVERSE</code><small>转向中切换方向</small></li>
+                <li data-gesture="SIT"><span>食指向上</span><code>SIT</code><small>坐下</small></li>
+                <li data-gesture="DOWN"><span>拇指向下</span><code>DOWN</code><small>趴下</small></li>
+                <li data-gesture="TAIL"><span>拇指向上</span><code>TAIL</code><small>摇尾巴</small></li>
+                <li data-gesture="DISARM"><span>我爱你 🤟</span><code>DISARM</code><small>停止并退出联动</small></li>
+              </ul>
+              <small class="subtle">启用后先张掌，再做动作。转向时先张掌停止，再坐下、趴下或摇尾巴。</small>
+              <label for="direction">起始方向</label>
+              <select id="direction"><option value="left">向左</option><option value="right">向右</option></select>
+              <button type="button" id="arm" class="wide" disabled>启用手势联动</button>
+            </div>
+          </section>
+          <section class="card inspector-card" id="track-card" hidden>
+            <header class="card-head"><h2>追踪设置</h2><span class="status" id="target-state">等待画面</span></header>
+            <div class="card-body">
+              <label for="model">实例分割模型</label>
+              <select id="model"><option value="base">YOLO11n · 通用人体</option><option value="custom" disabled>自定义模型（待训练）</option></select>
+              <label class="check"><input type="checkbox" id="enhance"> 补偿低光与局部阴影</label>
+              <div class="stat-grid">
+                <div><span>检测人数</span><strong id="people">—</strong></div>
+                <div><span>中心坐标 X / Y</span><strong id="position">—</strong></div>
+              </div>
+              <button type="button" id="clear-target" class="wide" disabled>清除追踪目标</button>
+              <p class="subtle">点击画面中的人物轮廓锁定目标。坐标以画面左上角为原点。</p>
+              <p class="subtle" id="active-model" hidden></p>
+            </div>
+          </section>
+          <section class="card inspector-card" id="annotate-card" hidden>
+            <header class="card-head"><h2>数据采集与标注</h2><span class="status" id="sample-count">0 张</span></header>
+            <div class="card-body">
+              <div class="inline annotate-controls">
+                <button type="button" id="capture" class="primary" disabled>抓取当前帧</button>
+                <label class="upload" for="upload">导入图片</label><input type="file" id="upload" accept="image/*" hidden>
+              </div>
+              <p class="subtle" id="annotation-hint">抓拍或导入图片后，自动圈出检测到的每个人。</p>
+              <button type="button" id="show-dataset">查看样本与训练历史</button>
+              <button type="button" id="edit-current-sample" hidden>编辑样本库中的这张图</button>
+              <div class="inline annotate-controls">
+                <button type="button" id="undo" disabled>撤销</button>
+                <button type="button" id="polygon" disabled>完成轮廓</button>
+                <button type="button" id="suggest" disabled>重新自动圈选</button>
+              </div>
+              <div class="inline annotate-controls">
+                <button type="button" id="discard" disabled>取消标注</button>
+                <button type="button" id="save" class="primary" disabled>保存标注样本</button>
+              </div>
+              <label class="check"><input type="checkbox" id="validation-sample"> 留作验证，不参与训练</label>
+            </div>
+          </section>
+          <section class="card inspector-card" id="train-card" hidden>
+            <header class="card-head"><h2>训练自定义模型</h2><span class="status" id="training-state">未训练</span></header>
+            <div class="card-body">
+              <div class="stat-grid fields">
+                <div><label for="epochs">训练轮数</label><input id="epochs" type="number" value="30" min="1" max="200"></div>
+                <div><label for="device">计算设备</label><select id="device"><option value="auto">自动</option><option value="cpu">CPU</option></select></div>
+              </div>
+              <button type="button" id="train" class="primary wide" disabled>开始训练</button>
+              <p class="subtle" id="training-hint">至少标注 5 张图片。建议分开采集不同光线、姿态与遮挡条件。</p>
+              <div id="training-report" hidden>
+                <p class="subtle" id="training-metrics"></p>
+                <button type="button" id="use-custom" class="wide">用自训模型追踪</button>
+                <a href="/api/training/best.pt" download="best.pt">下载模型</a>
+                <a id="metrics-download" href="/api/training/results.csv" download="results.csv">下载验证指标</a>
+              </div>
+              <pre id="training-log" tabindex="0" aria-label="训练日志" hidden></pre>
+            </div>
+          </section>
+        </aside>
+      </div>
+    </main>
+  </div>
+  <footer class="statusbar"><span><span id="server-dot" class="dot good"></span><span id="server-health">本地服务</span></span><span>STM32F103 · 串口协议</span><span id="bottom-status">串口未连接</span></footer>
+</body>
+</html>
