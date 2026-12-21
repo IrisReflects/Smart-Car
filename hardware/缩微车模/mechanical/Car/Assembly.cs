@@ -133,7 +133,7 @@ partial class Car {
     double[] r=(double[])C(id).Transform2.ArrayData;
     return Math.Atan2(r[2],r[1]*r[6]);
  }
- static void CheckSaved(string name,int count){
+ static void OpenChecked(string name,int count){
     Open(FileOf(name,"SLDASM"),2);
     assy.ResolveAllLightWeightComponents(false);
     Log("NeedsRebuild before="+doc.Extension.NeedsRebuild2);
@@ -153,6 +153,9 @@ partial class Car {
        comps.Remove(a.c);
     }
     Audit(count);
+ }
+ static void CheckSaved(string name,int count){
+    OpenChecked(name,count);
     if(count==37){
        sw.CommandInProgress=false;
        Log("enable="+assy.EnableAssemblyRebuild+" active="+((ModelDoc2)sw.ActiveDoc).GetTitle());
@@ -249,5 +252,6 @@ partial class Car {
     Snap("Car",1,-.94,-.38);
     Save(path);Save(FileOf("Car","step"),true);
     Close();
+    ExplodedView(true);
  }
 }

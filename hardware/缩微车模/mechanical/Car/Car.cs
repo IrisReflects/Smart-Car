@@ -33,10 +33,12 @@ partial class Car {
     doc.ClearSelection2(true); Draft(false);
     doc.ShowNamedView2("",angle); doc.ViewZoomtofit2();doc.GraphicsRedraw2();
  }
- static void Snap(string name,int angle,double x=0,double y=0){
+ static void Snap(string name,int angle,double x=0,double y=0,double scale=1){
     Show(angle);
     if(x!=0||y!=0)View.RotateAboutCenter(x,y);
-    doc.ViewZoomtofit2();doc.GraphicsRedraw2();
+    doc.ViewZoomtofit2();
+    if(scale!=1)View.Scale2*=scale;
+    doc.GraphicsRedraw2();
     string bmp=Path.Combine(Path.GetTempPath(),"IrisCarNative",name+".bmp");
     Must(doc.SaveBMP(bmp,0,0),"SaveBMP");
     using(var image=System.Drawing.Image.FromFile(bmp))
@@ -101,7 +103,8 @@ partial class Car {
           sw.CommandInProgress=true;
           if(mode=="parts"||mode=="all"||mode=="verify")Parts();
           if(mode=="rebuild"||mode=="asm"||mode=="all"||mode=="check")Assembly();
-          Must(new[]{"parts","all","verify","asm","check","rebuild"}.Contains(mode),"mode");
+          if(mode=="explode"||mode=="check-explode"){Layout();ExplodedView(mode=="explode");}
+          Must(new[]{"parts","all","verify","asm","check","rebuild","explode","check-explode"}.Contains(mode),"mode");
           Log("PASS");
        }finally{try{Close();}finally{sw.CommandInProgress=old;}}
        return 0;
