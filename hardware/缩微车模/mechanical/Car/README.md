@@ -4,6 +4,8 @@
 
 [查看俯视](MiniCar/MC_Plan.png) · [裸底盘](MiniCar/MC_Drive.png) · [底部电机](MiniCar/MC_Below.png) · [带板整车](MiniCar/MC_Car.png) · [底板孔槽](MiniCar/MC_Deck.png) · [整车 STEP](MiniCar/MC_Car.step)
 
+**[查看整车爆炸图](MiniCar/MC_Exploded.png)**。用 SolidWorks 打开 MC_Car.SLDASM，切到左侧「配置管理器」，展开「默认」，双击「爆炸视图1」即可展开或收拢。按 F 让整车适合窗口。展开该视图可逐步查看 PCB、紧固件、车轮、齿轮和电机。底板、侧板和轮轴留在原位，便于看清安装位置。爆炸间距仅用于展示。
+
 ## 1　坐标与尺寸依据
 
 唯一机械参考是[四轮尺寸图](../微缩车模参考样机设计图.png)。X 指向图右，Y 指向图上，Z 从底盘指向 PCB。坐标零点在前后轴中点和车宽中线的交点，取底板下表面 Z=0。Z 正方向与初稿一致，零高面改到下表面以匹配底板原生草图。图上方暂作正向，尚未认定车头。所有长度为 mm。
@@ -65,6 +67,8 @@
 ./run.ps1 all -OutDir revision02
 ./run.ps1 check -OutDir revision02
 ~~~
+
+新生成整车时，all 和 asm 会自动添加爆炸视图。对没有爆炸视图的旧版整车，关闭同名文档后可用 `./run.ps1 explode` 补加。已有视图时只校验，不重复创建。用 `./run.ps1 check-explode` 复查展开位置、收拢后的配合和干涉，并更新截图。两个命令默认使用 MiniCar 目录，也可传入 -OutDir。展示位移集中在 [Explode.cs](Explode.cs) 的 ExplosionPlan 中，单位为 mm。
 
 [run.ps1](run.ps1) 调用本机 .NET Framework 编译器和 SolidWorks 2026 接口。[Car.cs](Car.cs) 处理单位、重建和文件，[Sketch.cs](Sketch.cs) 生成特征并核对体积，[Parts.cs](Parts.cs) 定义各个零件，[Assembly.cs](Assembly.cs) 处理配合、截图及运动验证。可以分别运行 parts、asm、verify、check。rebuild 模式会重建并保存指定目录的装配体。参数表和程序使用 mm，传入 SolidWorks 几何接口时转成 m。左右齿形相位按偶数主动齿和奇数从动齿编排，改变齿数时也要校核相位与轴距。
 
