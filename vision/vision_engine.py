@@ -42,10 +42,11 @@ class Vision:
         self.gesture_model = None
         self.segment_model = None
         self.segment_path = None
+        self.track_path = None
         self.people = []
         self.target = None
         self.recent = deque(maxlen=4)
-        self.updated = 0
+        self.low_light = cv2.createCLAHE(clipLimit=2.0, tileGridSize=(8, 8))
         self.frame_id = 0
         self.timestamp = -1
 
@@ -93,10 +94,15 @@ class Vision:
         ]
         if not hits:
             raise ValueError("请点击人物分割区域")
-        self.target = max(hits, key=lambda person: person["score"]) | {"seen": snapshot[1]}
+        if len(hits) > 1:
+            raise ValueError("这里有多人重叠，请点击目标独有的轮廓区域")
+        person = hits[0]
+        self.target = person | {
+            "seen": snapshot[1], "velocity": (0., 0.), "anchor": person["histogram"], "missed": False,
+        }
         return {"selected": True}
 
-    def track(self, frame, weights, enhance=False):
+    def segment(self, frame, weights, enhance=False, max_det=8):
         if self.segment_path != weights:
             import torch
             from ultralytics import YOLO
@@ -104,15 +110,39 @@ class Vision:
             torch.set_num_threads(min(4, torch.get_num_threads()))
             self.segment_model = YOLO(str(weights), task="segment")
             self.segment_path = weights
-            self.reset_target()
-        hsv = cv2.cvtColor(frame, cv2.COLOR_BGR2HSV)
         image = frame
         if enhance:
             light = cv2.cvtColor(frame, cv2.COLOR_BGR2LAB)
-            light[:, :, 0] = cv2.createCLAHE(clipLimit=2.0, tileGridSize=(8, 8)).apply(light[:, :, 0])
+            light[:, :, 0] = self.low_light.apply(light[:, :, 0])
             image = cv2.cvtColor(light, cv2.COLOR_LAB2BGR)
 
-        result = self.segment_model.predict(image, imgsz=416, classes=[0], conf=.32, max_det=8, verbose=False)[0]
+        return self.segment_model.predict(image, imgsz=416, classes=[0], conf=.32, max_det=max_det, verbose=False)[0]
+
+    def suggest_annotations(self, frame, weights):
+        result = self.segment(frame, weights, max_det=12)
+        polygons = []
+        if result.masks is None:
+            return polygons
+        for mask in result.masks.xyn:
+            polygon = np.clip(mask, 0, 1).astype(np.float32)
+            if len(polygon) < 3:
+                continue
+            perimeter = cv2.arcLength(polygon, True)
+            tolerance = .001 * perimeter
+            polygon = cv2.approxPolyDP(polygon, tolerance, True)
+            while len(polygon) > 200:
+                tolerance *= 1.5
+                polygon = cv2.approxPolyDP(polygon, tolerance, True)
+            if len(polygon) >= 3 and cv2.contourArea(polygon) >= .00105:
+                polygons.append(polygon.reshape(-1, 2).tolist())
+        return polygons
+
+    def track(self, frame, weights, enhance=False):
+        if self.track_path != weights:
+            self.reset_target()
+            self.track_path = weights
+        result = self.segment(frame, weights, enhance)
+        hsv = cv2.cvtColor(frame, cv2.COLOR_BGR2HSV)
         self.people = []
         if result.masks is not None:
             boxes = result.boxes.xyxyn.cpu().tolist()
@@ -132,42 +162,64 @@ class Vision:
 
         now = monotonic()
         tracked = self.associate(now)
-        self.updated = now
         self.frame_id += 1
         self.recent.append((self.frame_id, now, self.people))
+        target_state = "idle"
+        if tracked is not None:
+            target_state = "tracking"
+        elif self.target is not None:
+            target_state = "occluded" if now - self.target["seen"] <= 2 else "lost"
         return {
             "frame": self.frame_id,
+            "model": "base" if weights.name == "yolo11n-seg.pt" else f"自训 · {weights.parents[2].name}",
             "people": [
                 {k: v for k, v in person.items() if k != "histogram"} | {"tracked": person is tracked}
                 for person in self.people
             ],
-            "target": "tracking" if tracked is not None else "lost" if self.target else "idle",
+            "target": target_state,
         }
 
     def associate(self, now):
         if self.target is None:
             return None
         # 遮挡后短时间尝试重连。候选接近时保持丢失状态，避免换人。
-        if now - self.target["seen"] > 2:
+        target = self.target
+        age = now - target["seen"]
+        if age > 2:
             return None
+        prediction_time = min(age, .5)
+        offset_x, offset_y = (speed * prediction_time for speed in target["velocity"])
+        prediction = [coordinate + shift for coordinate, shift in
+                      zip(target["box"], (offset_x, offset_y, offset_x, offset_y))]
+        predicted_x, predicted_y = center(prediction)
+        radius = min(.26, .13 + .12 * age)
         candidates = []
         for person in self.people:
-            dx = person["center"][0] - self.target["center"][0]
-            dy = person["center"][1] - self.target["center"][1]
-            distance = hypot(dx, dy)
-            iou = overlap(person["box"], self.target["box"])
-            similarity = 1 - cv2.compareHist(person["histogram"], self.target["histogram"], cv2.HISTCMP_BHATTACHARYYA)
-            if distance <= .19 and similarity >= .42:
-                score = .40 * iou + .40 * similarity + .20 * (1 - distance / .19)
-                candidates.append((score, person, similarity))
+            x, y = person["center"]
+            distance = hypot(x - predicted_x, y - predicted_y)
+            iou = overlap(person["box"], prediction)
+            similarity = 1 - cv2.compareHist(person["histogram"], target["histogram"], cv2.HISTCMP_BHATTACHARYYA)
+            anchor = 1 - cv2.compareHist(person["histogram"], target["anchor"], cv2.HISTCMP_BHATTACHARYYA)
+            if distance <= radius and similarity >= .45 and anchor >= (.62 if target["missed"] else .38):
+                score = .30 * iou + .35 * similarity + .20 * anchor + .15 * (1 - distance / radius)
+                candidates.append((score, person, similarity, anchor))
         candidates.sort(key=lambda item: item[0], reverse=True)
         if not candidates or candidates[0][0] < .42:
+            target["missed"] = True
             return None
         if len(candidates) > 1 and candidates[0][0] - candidates[1][0] < .09:
+            target["missed"] = True
             return None
-        _, person, similarity = candidates[0]
-        template = self.target["histogram"]
-        if similarity >= .65:
+        _, person, similarity, anchor = candidates[0]
+        template = target["histogram"]
+        if not target["missed"] and similarity >= .70 and anchor >= .60:
             template = .85 * template + .15 * person["histogram"]
-        self.target = person | {"histogram": template, "seen": now}
+        velocity = []
+        for current, previous, speed in zip(person["center"], target["center"], target["velocity"]):
+            measured = (current - previous) / max(age, .04)
+            velocity.append(.5 * speed + .5 * max(-1., min(1., measured)))
+        self.target = person | {
+            "histogram": template, "seen": now, "anchor": target["anchor"],
+            "velocity": velocity, "missed": False,
+        }
         return person

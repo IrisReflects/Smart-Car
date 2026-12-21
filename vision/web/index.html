@@ -53,6 +53,36 @@
             </div>
             <footer class="preview-foot"><span id="frame-meta">摄像头未开启</span><span id="feed-meta">手部关键点</span></footer>
           </section>
+          <section class="card" id="dataset-card" hidden>
+            <header class="card-head">
+              <h2>样本库与训练历史</h2>
+              <select id="dataset-source" aria-label="样本来源"><option value="">当前样本库</option></select>
+            </header>
+            <div class="card-body">
+              <p class="subtle" id="dataset-summary" role="status"></p>
+              <select id="dataset-filter" aria-label="按样本用途筛选">
+                <option value="all">全部图片</option>
+                <option value="train">其余样本</option>
+                <option value="val">验证图片</option>
+              </select>
+              <div class="dataset-actions" id="run-actions" hidden>
+                <button id="use-run" type="button">用这轮模型追踪</button>
+                <button id="reuse-epochs" type="button">套用这轮训练轮数</button>
+                <a id="run-weights" download="best.pt">下载模型</a>
+                <a id="run-metrics" download="results.csv">下载指标</a>
+              </div>
+              <div id="dataset-grid" class="dataset-grid"></div>
+              <div class="dataset-actions" id="dataset-pages" hidden>
+                <button id="dataset-prev" type="button">上一页</button>
+                <span id="dataset-page" class="subtle"></span>
+                <button id="dataset-next" type="button">下一页</button>
+              </div>
+              <details id="run-log-section" hidden>
+                <summary>这轮训练的日志</summary>
+                <pre id="run-log"></pre>
+              </details>
+            </div>
+          </section>
           <section class="card log-card" id="serial-log">
             <header class="card-head"><h2>指令记录</h2><code id="wire">—</code></header>
             <div class="log-frame">
@@ -117,6 +147,7 @@
               </div>
               <button type="button" id="clear-target" class="wide" disabled>清除追踪目标</button>
               <p class="subtle">点击画面中的人物轮廓锁定目标。坐标以画面左上角为原点。</p>
+              <p class="subtle" id="active-model" hidden></p>
             </div>
           </section>
           <section class="card inspector-card" id="annotate-card" hidden>
@@ -126,15 +157,19 @@
                 <button type="button" id="capture" class="primary" disabled>抓取当前帧</button>
                 <label class="upload" for="upload">导入图片</label><input type="file" id="upload" accept="image/*" hidden>
               </div>
-              <p class="subtle" id="annotation-hint">定格后沿人物外缘逐点点击。每个人单独完成一个轮廓。</p>
+              <p class="subtle" id="annotation-hint">抓拍或导入图片后，自动圈出检测到的每个人。</p>
+              <button type="button" id="show-dataset">查看样本与训练历史</button>
+              <button type="button" id="edit-current-sample" hidden>编辑样本库中的这张图</button>
               <div class="inline annotate-controls">
                 <button type="button" id="undo" disabled>撤销</button>
                 <button type="button" id="polygon" disabled>完成轮廓</button>
+                <button type="button" id="suggest" disabled>重新自动圈选</button>
               </div>
               <div class="inline annotate-controls">
                 <button type="button" id="discard" disabled>取消标注</button>
                 <button type="button" id="save" class="primary" disabled>保存标注样本</button>
               </div>
+              <label class="check"><input type="checkbox" id="validation-sample"> 留作验证，不参与训练</label>
             </div>
           </section>
           <section class="card inspector-card" id="train-card" hidden>
@@ -146,6 +181,12 @@
               </div>
               <button type="button" id="train" class="primary wide" disabled>开始训练</button>
               <p class="subtle" id="training-hint">至少标注 5 张图片。建议分开采集不同光线、姿态与遮挡条件。</p>
+              <div id="training-report" hidden>
+                <p class="subtle" id="training-metrics"></p>
+                <button type="button" id="use-custom" class="wide">用自训模型追踪</button>
+                <a href="/api/training/best.pt" download="best.pt">下载模型</a>
+                <a id="metrics-download" href="/api/training/results.csv" download="results.csv">下载验证指标</a>
+              </div>
               <pre id="training-log" tabindex="0" aria-label="训练日志" hidden></pre>
             </div>
           </section>

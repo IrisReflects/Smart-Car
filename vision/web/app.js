@@ -19,7 +19,7 @@ const hands = [
 const pages = {
   gesture: ['手势控制', '用笔记本摄像头识别手势，经串口控制曼波机器狗。', '手部关键点'],
   track: ['人员追踪', '查看人体分割与中心坐标，点击画面锁定指定人物。', '人体分割'],
-  train: ['分割训练', '从摄像头采集或导入图片，标注人物轮廓并训练模型。', '多边形标注'],
+  train: ['分割训练', '抓拍或导入图片，确认自动圈出的人物轮廓后即可保存训练样本。', '多边形标注'],
 }
 let mode = 'gesture'
 let stream = null
@@ -43,6 +43,16 @@ let trackResult = null
 let sample = null
 let polygons = []
 let points = []
+let annotationJob = null
+let annotationMessage = ''
+let openedSample = null
+let sampleLoading = 0
+let sampleSaving = false
+let datasetPage = 0
+let dataset = { items: [] }
+let datasetRequest = 0
+const samplesPerPage = 12
+const runStates = { running: '训练中', done: '已完成', failed: '未完成' }
 let dog = { state: 'disconnected', events: [] }
 let training = { samples: 0, minimum: 5, training: 'idle' }
 let dogVersion = 0
@@ -121,11 +131,18 @@ function controls() {
   byId('arm').disabled = !active() && (cameraState !== 'live' || dog.state !== 'ready' || dog.link === 'checking')
   byId('arm').textContent = active() ? '关闭手势联动' : '启用手势联动'
   byId('direction').disabled = active()
-  byId('capture').disabled = cameraState !== 'live'
-  byId('discard').disabled = !sample
-  byId('undo').disabled = !points.length && !polygons.length
-  byId('polygon').disabled = points.length < 3
-  byId('save').disabled = !sample || (!polygons.length && points.length < 3) || (points.length > 0 && points.length < 3)
+  byId('capture').disabled = cameraState !== 'live' || sampleSaving
+  byId('upload').disabled = sampleSaving
+  byId('discard').disabled = !sample || sampleSaving
+  const editing = Boolean(sample) && !openedSample?.run && !sampleSaving
+  byId('undo').disabled = !editing || (!points.length && !polygons.length)
+  byId('polygon').disabled = !editing || points.length < 3
+  byId('suggest').disabled = !editing || Boolean(annotationJob)
+  byId('save').disabled = !editing || Boolean(annotationJob) || (!polygons.length && points.length < 3) || (points.length > 0 && points.length < 3)
+  byId('save').textContent = openedSample ? '保存修改' : '保存标注样本'
+  byId('discard').textContent = openedSample ? '关闭图片' : '取消标注'
+  byId('validation-sample').disabled = !editing
+  byId('edit-current-sample').hidden = !openedSample?.run || !openedSample.current
   byId('train').disabled = training.samples < training.minimum || training.training === 'running'
   byId('clear-target').disabled = !trackResult || trackResult.target === 'idle'
 }
@@ -258,20 +275,148 @@ async function getPorts() {
 }
 
 async function getTraining() {
+  const wasRunning = training.training === 'running'
   training = await request('/api/training')
-  byId('sample-count').textContent = `${training.samples} 张已标注`
+  byId('sample-count').textContent = `${training.samples} 张已标注 · ${training.validation ?? 0} 张留作验证`
   byId('training-state').textContent = {
     idle: '未训练', running: '训练中', done: '训练完成', failed: '训练失败',
   }[training.training]
   byId('training-hint').textContent = training.custom
-    ? '已生成模型，可在人员追踪中切换。权重和验证结果保存在 vision-data/runs。'
-    : `至少标注 ${training.minimum} 张图片。建议分开采集不同光线、姿态与遮挡条件。`
+    ? '可在人员追踪中选择自训模型。验证样本建议来自不同拍摄批次。'
+    : `至少标注 ${training.minimum} 张才能试跑。验收前用另一次拍摄的图片做验证，覆盖不同光线、姿态和遮挡。`
+  const report = training.report
+  byId('training-report').hidden = !report
+  if (report) {
+    const metric = report.mask_map == null ? '' : ` · 最高掩膜 mAP50–95 ${(report.mask_map * 100).toFixed(1)}%`
+    byId('training-metrics').textContent = `训练 ${report.train} 张 · 验证 ${report.val} 张${metric}`
+    byId('metrics-download').hidden = !report.metrics
+  }
   byId('training-log').hidden = !training.log.length
   byId('training-log').textContent = training.log.join('\n')
   const custom = byId('model').options[1]
   custom.disabled = !training.custom
   custom.text = training.custom ? '自定义模型 · 最近一次成功训练' : '自定义模型（待训练）'
   controls()
+  if (mode === 'train' && wasRunning && training.training !== 'running') await refreshDataset()
+  else if (mode === 'train' && dataset.report?.state === 'running' &&
+    dataset.report.run === byId('dataset-source').value) await refreshDataset(false, false)
+}
+
+function sampleQuery(item, run = '') {
+  const query = new URLSearchParams({ id: item.id })
+  if (run) {
+    query.set('run', run)
+    query.set('split', item.split)
+  }
+  return query
+}
+
+function renderDataset(renderGrid = true) {
+  const source = byId('dataset-source').value
+  const report = dataset.report
+  const filter = byId('dataset-filter')
+  filter.options[1].text = source ? '训练图片' : '未指定验证的图片'
+  const items = dataset.items.filter(item => filter.value === 'all' || filter.value === item.split)
+  const pages = Math.max(1, Math.ceil(items.length / samplesPerPage))
+  datasetPage = Math.min(datasetPage, pages - 1)
+  let summary = dataset.items.length ? `共 ${dataset.items.length} 张 · 点击缩略图查看轮廓` : '还没有保存的样本'
+  if (report) {
+    summary = `${runStates[report.state]} · 训练 ${report.train} 张 · 验证 ${report.val} 张`
+    if (report.epochs) summary += ` · ${report.epochs_done ?? 0}/${report.epochs} 轮`
+    if (report.mask_map != null) summary += ` · 掩膜 mAP50–95 ${(report.mask_map * 100).toFixed(1)}%`
+    summary += '。点击图片可查看当时保存的轮廓。'
+  } else if (!source && dataset.items.length) {
+    summary += '。修改后的样本用于下一次训练。'
+  }
+  if (filter.value !== 'all') summary += items.length ? ` 筛出 ${items.length} 张。` : ' 当前筛选没有图片。'
+  byId('dataset-summary').textContent = summary
+  byId('dataset-pages').hidden = pages <= 1
+  byId('dataset-page').textContent = `第 ${datasetPage + 1} / ${pages} 页`
+  byId('dataset-prev').disabled = datasetPage === 0
+  byId('dataset-next').disabled = datasetPage >= pages - 1
+  byId('run-actions').hidden = !report
+  byId('use-run').hidden = !report?.weights
+  byId('reuse-epochs').hidden = !report?.epochs
+  byId('run-weights').hidden = !report?.weights
+  byId('run-metrics').hidden = !report?.metrics
+  byId('run-weights').href = `/api/training/best.pt?run=${encodeURIComponent(source)}`
+  byId('run-metrics').href = `/api/training/results.csv?run=${encodeURIComponent(source)}`
+  byId('run-log-section').hidden = !dataset.log?.length
+  byId('run-log').textContent = dataset.log?.join('\n') ?? ''
+  if (!renderGrid) return
+  const cards = items.slice(datasetPage * samplesPerPage, (datasetPage + 1) * samplesPerPage).map((item, index) => {
+    const button = document.createElement('button')
+    button.type = 'button'
+    const image = document.createElement('img')
+    image.alt = ''
+    image.loading = 'lazy'
+    image.src = `/api/dataset/image?${sampleQuery(item, source)}`
+    const label = document.createElement('span')
+    const split = item.split === 'val' ? '验证' : source ? '训练' : '参与划分'
+    label.textContent = `第 ${datasetPage * samplesPerPage + index + 1} 张 · ${split}`
+    button.append(image, label)
+    button.addEventListener('click', () => {
+      openSample(item, source).catch(error => notice(error.message))
+    })
+    return button
+  })
+  byId('dataset-grid').replaceChildren(...cards)
+}
+
+async function refreshDataset(refreshHistory = true, renderGrid = true) {
+  const requestId = ++datasetRequest
+  const select = byId('dataset-source')
+  const source = select.value
+  const query = source ? `?run=${encodeURIComponent(source)}` : ''
+  const [result, history] = await Promise.all([
+    request(`/api/dataset${query}`),
+    refreshHistory ? request('/api/training/history') : Promise.resolve(null),
+  ])
+  if (requestId !== datasetRequest) return
+  if (history) {
+    const options = history.map(run => {
+      const date = new Date(Number(run.id)).toLocaleString('zh-CN', { hour12: false })
+      return new Option(`${date} · ${runStates[run.state]}`, run.id)
+    })
+    select.replaceChildren(new Option('当前样本库', ''), ...options)
+    select.value = source
+  }
+  dataset = result
+  renderDataset(renderGrid)
+}
+
+async function openSample(item, run = '') {
+  if (!canReplaceSample()) return
+  const loading = ++sampleLoading
+  const query = sampleQuery(item, run)
+  const data = await request(`/api/dataset/sample?${query}`)
+  const image = new Image()
+  image.src = `/api/dataset/image?${query}`
+  await image.decode()
+  if (loading !== sampleLoading || mode !== 'train' || sampleSaving) return
+  cancelAnnotation()
+  frozen.width = image.naturalWidth
+  frozen.height = image.naturalHeight
+  frozen.getContext('2d').drawImage(image, 0, 0)
+  sample = true
+  openedSample = {
+    id: data.id, run, current: data.current,
+    baseline: JSON.stringify(data.polygons), validation: data.validation,
+  }
+  polygons = data.polygons
+  points = []
+  byId('validation-sample').checked = data.validation
+  renderFeed()
+  drawAnnotations()
+  byId('viewport').scrollIntoView({ block: 'nearest' })
+}
+
+function canReplaceSample() {
+  if (sampleSaving) return false
+  const dirty = sample && !openedSample?.run && (!openedSample || points.length ||
+    openedSample.baseline !== JSON.stringify(polygons) ||
+    openedSample.validation !== byId('validation-sample').checked)
+  return !dirty || confirm('关闭当前未保存的标注并更换图片？')
 }
 
 function sizeCanvas(width, height) {
@@ -290,7 +435,7 @@ function clearOverlay() {
 function renderFeed() {
   const showingSample = mode === 'train' && Boolean(sample)
   const live = cameraState === 'live'
-  video.hidden = !stream
+  video.hidden = !stream || showingSample
   frozen.hidden = !showingSample
   overlay.hidden = !live && !showingSample
   const placeholder = byId('placeholder')
@@ -311,8 +456,9 @@ function renderFeed() {
   byId('camera-device').disabled = opening
   byId('camera').textContent = stream ? '关闭摄像头' : opening ? '正在开启…' : '开启摄像头'
   byId('camera').classList.toggle('primary', !stream)
-  byId('feed-title').textContent = showingSample ? '样本标注' : '摄像头预览'
-  viewport.classList.toggle('is-clickable', (mode === 'track' && live) || showingSample)
+  byId('feed-title').textContent = showingSample
+    ? (openedSample?.run ? '历史训练图片' : '样本标注') : '摄像头预览'
+  viewport.classList.toggle('is-clickable', (mode === 'track' && live) || (showingSample && !openedSample?.run))
   if (showingSample) sizeCanvas(frozen.width, frozen.height)
   else if (stream && video.videoWidth) sizeCanvas(video.videoWidth, video.videoHeight)
   refreshFrameMeta()
@@ -476,6 +622,8 @@ function renderTrack(result) {
   trackResult = result
   clearOverlay()
   const people = result?.people ?? []
+  byId('active-model').hidden = !result?.model
+  byId('active-model').textContent = result?.model === 'base' ? '当前使用通用模型' : (result?.model ?? '')
   for (const person of people) {
     const color = person.tracked ? '#59ebbc' : '#59bdff'
     stroke(person.mask, color, true, person.tracked ? '#43efb454' : '#3ba7f438')
@@ -483,12 +631,13 @@ function renderTrack(result) {
     stroke([[x1,y1],[x2,y1],[x2,y2],[x1,y2]], color, true)
     drawDots([person.center], color)
   }
-  const lost = result?.target === 'lost'
+  const lost = ['occluded', 'lost'].includes(result?.target)
   const selected = people.find(person => person.tracked) || (!lost && people.length === 1 ? people[0] : null)
   byId('people').textContent = result ? String(people.length) : '—'
   byId('position').textContent = selected ? selected.center.map(value => `${(value * 100).toFixed(1)}%`).join(' / ') : '—'
-  byId('target-state').textContent = lost ? '目标丢失' : result?.target === 'tracking'
-    ? '追踪中' : result ? (people.length ? '等待点选' : '未检测到人') : '等待画面'
+  byId('target-state').textContent = {
+    occluded: '尝试找回目标', lost: '目标丢失，请重新点选', tracking: '追踪中',
+  }[result?.target] ?? (result ? (people.length ? '等待点选' : '未检测到人') : '等待画面')
   controls()
 }
 
@@ -568,12 +717,50 @@ function drawAnnotations() {
   stroke(points, '#56baff')
   drawDots(points, '#e3f6ff')
   byId('annotation-hint').textContent = sample
-    ? `当前轮廓 ${points.length} 个点 · 已完成 ${polygons.length} 个轮廓`
-    : '定格后沿人物外缘逐点点击。每个人单独完成一个轮廓。'
+    ? annotationMessage || (openedSample?.run
+      ? `这轮训练的${byId('validation-sample').checked ? '验证' : '训练'}图片 · 原标注 ${polygons.length} 人`
+      : `已圈 ${polygons.length} 人 · 草稿 ${points.length} 点。确认后保存，漏圈可左键补画，误圈可右键删除。`)
+    : '抓拍或导入图片后，自动圈出检测到的每个人。'
   controls()
 }
 
+function cancelAnnotation() {
+  annotationJob?.abort()
+  annotationJob = null
+  annotationMessage = ''
+}
+
+async function suggestAnnotations() {
+  cancelAnnotation()
+  const job = new AbortController()
+  annotationJob = job
+  annotationMessage = '正在自动圈选人物…'
+  drawAnnotations()
+  try {
+    const jpeg = await new Promise(resolve => frozen.toBlob(resolve, 'image/jpeg', .9))
+    if (!jpeg || annotationJob !== job) return
+    const result = await request('/api/annotate', jpeg, false, AbortSignal.any([job.signal, AbortSignal.timeout(40000)]))
+    if (annotationJob !== job) return
+    if (result.polygons.length) {
+      polygons = result.polygons
+      points = []
+      annotationMessage = ''
+    } else {
+      annotationMessage = '没找到可用的人物轮廓，可以手动补画或换一张图。'
+    }
+  } catch {
+    if (annotationJob === job) annotationMessage = '自动圈选失败，可以重试或手动标注。'
+  } finally {
+    if (annotationJob === job) {
+      annotationJob = null
+      if (mode === 'train') drawAnnotations()
+    }
+  }
+}
+
 function freeze(source, width, height) {
+  sampleLoading++
+  openedSample = null
   drawSource(source, width, height)
   frozen.width = sampleCanvas.width
   frozen.height = sampleCanvas.height
@@ -583,15 +770,20 @@ function freeze(source, width, height) {
   points = []
   polygons = []
   renderFeed()
-  drawAnnotations()
+  suggestAnnotations()
 }
 
 function clearSample() {
+  sampleLoading++
+  cancelAnnotation()
+  openedSample = null
   sample = null
   polygons = []
   points = []
-  drawAnnotations()
-  renderFeed()
+  if (mode === 'train') {
+    drawAnnotations()
+    renderFeed()
+  }
 }
 
 function setMode(next) {
@@ -612,9 +804,12 @@ function setMode(next) {
   }
   for (const id of ['gesture-card', 'serial-log']) byId(id).hidden = mode !== 'gesture'
   byId('track-card').hidden = mode !== 'track'
-  for (const id of ['annotate-card', 'train-card']) byId(id).hidden = mode !== 'train'
+  for (const id of ['annotate-card', 'train-card', 'dataset-card']) byId(id).hidden = mode !== 'train'
   renderFeed()
-  if (mode === 'train') drawAnnotations()
+  if (mode === 'train') {
+    drawAnnotations()
+    refreshDataset().catch(error => notice(error.message))
+  }
   if (mode !== 'gesture') getTraining().catch(error => notice(error.message))
 }
 
@@ -648,52 +843,128 @@ function resetTracking() {
   renderTrack(null)
 }
 on('model', resetTracking, 'change')
+on('use-custom', () => {
+  byId('model').value = 'custom'
+  setMode('track')
+})
+on('show-dataset', () => byId('dataset-card').scrollIntoView({ block: 'start' }))
+on('dataset-source', () => {
+  datasetPage = 0
+  byId('dataset-filter').value = 'all'
+  return refreshDataset(false)
+}, 'change')
+on('dataset-filter', () => { datasetPage = 0; renderDataset() }, 'change')
+on('dataset-prev', () => { datasetPage--; renderDataset() })
+on('dataset-next', () => { datasetPage++; renderDataset() })
+on('edit-current-sample', () => openSample({ id: openedSample.current }))
+on('use-run', () => {
+  const run = dataset.report?.run
+  if (!run || !dataset.report.weights) return
+  const model = byId('model')
+  if (!Array.from(model.options).some(option => option.value === run)) {
+    model.add(new Option(`自训 · ${new Date(Number(run)).toLocaleString('zh-CN')}`, run))
+  }
+  model.value = run
+  setMode('track')
+})
+on('reuse-epochs', () => {
+  if (!dataset.report?.epochs) return
+  byId('epochs').value = dataset.report.epochs
+  byId('epochs').focus()
+})
 on('enhance', () => { invalidateInference(); retryAt = 0 }, 'change')
 on('clear-target', resetTracking)
 on('overlay', async event => {
   const bounds = overlay.getBoundingClientRect()
   const x = (event.clientX - bounds.left) / bounds.width
   const y = (event.clientY - bounds.top) / bounds.height
-  if (mode === 'train' && sample && points.length < 200) {
+  if (mode === 'train' && sample && !openedSample?.run && !sampleSaving && points.length < 200) {
+    cancelAnnotation()
     points.push([x, y])
     drawAnnotations()
   } else if (mode === 'track' && trackResult?.people.length) {
     await request('/api/select', { x, y, frame: trackResult.frame, session: trackSession })
   }
 })
+byId('overlay').addEventListener('contextmenu', event => {
+  if (mode !== 'train' || !sample || openedSample?.run || sampleSaving) return
+  event.preventDefault()
+  const bounds = overlay.getBoundingClientRect()
+  const x = (event.clientX - bounds.left) / bounds.width
+  const y = (event.clientY - bounds.top) / bounds.height
+  const index = polygons.findLastIndex(polygon => {
+    let inside = false
+    for (let i = 0; i < polygon.length; i++) {
+      const [ax, ay] = polygon[i]
+      const [bx, by] = polygon[(i + 1) % polygon.length]
+      if ((ay > y) !== (by > y) && x < ax + (bx - ax) * (y - ay) / (by - ay)) inside = !inside
+    }
+    return inside
+  })
+  if (index >= 0) {
+    cancelAnnotation()
+    polygons.splice(index, 1)
+    drawAnnotations()
+  }
+})
 on('capture', () => {
-  if (cameraState === 'live' && (!sample || confirm('丢弃当前未保存的标注并取新帧？'))) {
+  if (cameraState === 'live' && canReplaceSample()) {
     freeze(video, video.videoWidth, video.videoHeight)
   }
 })
 on('upload', async event => {
   const file = event.target.files[0]
   event.target.value = ''
-  if (!file || (sample && !confirm('丢弃当前未保存的标注并导入新图？'))) return
+  if (!file || !canReplaceSample()) return
+  const loading = ++sampleLoading
   const image = await createImageBitmap(file)
-  try { freeze(image, image.width, image.height) }
+  try {
+    if (loading === sampleLoading && mode === 'train' && !sampleSaving) freeze(image, image.width, image.height)
+  }
   finally { image.close() }
 }, 'change')
 on('undo', () => {
+  cancelAnnotation()
   if (!points.length && polygons.length) points = polygons.pop()
   points.pop()
   drawAnnotations()
+})
+on('suggest', () => {
+  if (!polygons.length && !points.length || confirm('重新圈选会替换当前标注，继续吗？')) return suggestAnnotations()
 })
 on('polygon', () => {
   polygons.push(points)
   points = []
   drawAnnotations()
 })
-on('discard', clearSample)
+on('discard', () => { if (canReplaceSample()) clearSample() })
 on('save', async () => {
-  const annotation = points.length ? [...polygons, points] : polygons
-  await request('/api/sample', { image: sample, polygons: annotation })
-  clearSample()
-  await getTraining()
+  if (sampleSaving || openedSample?.run) return
+  const labels = points.length ? [...polygons, points] : polygons
+  const validation = byId('validation-sample').checked
+  sampleSaving = true
+  controls()
+  try {
+    if (openedSample) {
+      const updated = await request('/api/sample/update', { id: openedSample.id, polygons: labels, validation })
+      openedSample = { id: updated.id, run: '', baseline: JSON.stringify(labels), validation }
+      polygons = labels
+      points = []
+      annotationMessage = '已保存修改，下次训练会使用新版标注。'
+      if (mode === 'train') drawAnnotations()
+    } else {
+      await request('/api/sample', { image: sample, polygons: labels, validation })
+      clearSample()
+    }
+    await Promise.all([getTraining(), refreshDataset()])
+  } finally {
+    sampleSaving = false
+    controls()
+  }
 })
 on('train', async () => {
   await request('/api/train', { epochs: Number(byId('epochs').value), device: byId('device').value })
-  await getTraining()
+  await Promise.all([getTraining(), refreshDataset()])
 })
 
 document.addEventListener('keydown', event => {

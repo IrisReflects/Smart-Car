@@ -6,3 +6,4 @@ bleak==3.1.0
 torch==2.16.0
 torchvision==0.29.2
 ultralytics==8.4.250
+psutil==7.2.2

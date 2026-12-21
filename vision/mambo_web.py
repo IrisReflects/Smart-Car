@@ -18,7 +18,7 @@ import webbrowser
 
 import serial
 from ble_uart import BleRadio
-from segmentation import BASE_WEIGHTS, Training
+from segmentation import BASE_WEIGHTS, TRAIN_RUN, Training
 from serial_ports import describe_ports
 from vision_engine import Vision, decode_jpeg
 
@@ -302,8 +302,9 @@ class Workbench:
             if session != self.track_session:
                 self.vision.reset_target()
                 self.track_session = session
-            if query.get("model") == ["custom"]:
-                weights = self.training.best()
+            model = query.get("model", ["base"])[0]
+            if model != "base":
+                weights = self.training.best() if model == "custom" else self.training.checkpoint(model)
                 if weights is None:
                     raise ValueError("请先完成自定义模型训练")
             else:
@@ -336,7 +337,10 @@ class Workbench:
             return {}
         if path == "/api/sample":
             with self.training_lock:
-                return self.training.save(payload["image"], payload["polygons"])
+                return self.training.save(payload["image"], payload["polygons"], payload.get("validation", False))
+        if path == "/api/sample/update":
+            with self.training_lock:
+                return self.training.update_sample(payload["id"], payload["polygons"], payload["validation"])
         if path == "/api/train":
             with self.training_lock:
                 return self.training.start(payload["epochs"], payload["device"])
@@ -372,7 +376,8 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if not self.local_request():
             return self.json({"error": "工作台仅接受本机访问"}, HTTPStatus.FORBIDDEN)
-        path = urlsplit(self.path).path
+        url = urlsplit(self.path)
+        path = url.path
         app = self.server.app
         try:
             if path == "/api/ports":
@@ -383,6 +388,31 @@ class Handler(BaseHTTPRequestHandler):
                 return self.json(state)
             if path == "/api/training":
                 return self.json(app.training.status())
+            if path == "/api/training/history":
+                return self.json(app.training.history())
+            if path in {"/api/dataset", "/api/dataset/sample", "/api/dataset/image"}:
+                query = parse_qs(url.query)
+                run_id = query.get("run", [None])[0]
+                with app.training_lock:
+                    if path == "/api/dataset":
+                        return self.json(app.training.dataset(run_id))
+                    sample_id = query.get("id", [None])[0]
+                    split = query.get("split", [None])[0]
+                    if path == "/api/dataset/sample":
+                        return self.json(app.training.sample(sample_id, run_id, split))
+                    image, _ = app.training.sample_paths(sample_id, run_id, split)
+                    return self.reply(image.read_bytes(), "image/jpeg")
+            if path in {"/api/training/best.pt", "/api/training/results.csv"}:
+                run_id = parse_qs(url.query).get("run", [None])[0]
+                best = app.training.checkpoint(run_id) if run_id else app.training.best()
+                if path.endswith(".pt"):
+                    asset = best
+                else:
+                    job = app.training.run(run_id) if run_id else (best.parents[2] if best else None)
+                    asset = job / TRAIN_RUN / "results.csv" if job else None
+                if asset and asset.is_file():
+                    return self.reply(asset.read_bytes(), "application/octet-stream")
+                return self.json({"error": "暂无该训练文件"}, HTTPStatus.NOT_FOUND)
             static = {
                 "/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascript"),
                 "/style.css": ("style.css", "text/css"),
@@ -391,7 +421,11 @@ class Handler(BaseHTTPRequestHandler):
                 name, mime = static[path]
                 return self.reply((STATIC / name).read_bytes(), mime + "; charset=utf-8")
             self.json({"error": "找不到页面"}, HTTPStatus.NOT_FOUND)
-        except (OSError, ValueError) as exc:
+        except FileNotFoundError as exc:
+            self.json({"error": str(exc)}, HTTPStatus.NOT_FOUND)
+        except ValueError as exc:
+            self.json({"error": str(exc)}, HTTPStatus.BAD_REQUEST)
+        except OSError as exc:
             self.json({"error": str(exc)}, HTTPStatus.INTERNAL_SERVER_ERROR)
 
     def do_POST(self):
@@ -410,6 +444,11 @@ class Handler(BaseHTTPRequestHandler):
             app = self.server.app
             if url.path == "/api/frame":
                 return self.json(app.frame(body, parse_qs(url.query)))
+            if url.path == "/api/annotate":
+                image = decode_jpeg(body)
+                with app.vision_lock:
+                    polygons = app.vision.suggest_annotations(image, app.training.root / BASE_WEIGHTS)
+                return self.json({"polygons": polygons})
             if url.path == "/api/ble-scan":
                 return self.json(app.ble.scan())
             if url.path == "/api/bluetooth-settings":
